@@ -14105,7 +14105,7 @@ static int run_main(int argc, char** original_argv) {
                         bcfg.family = xe2::kXeb1FamilyMuse;
                         bcfg.identity_hash = xe2::muse_nvme_identity_hash(
                             model_dir, static_cast<uint32_t>(pipe.config().quant_format),
-                            static_cast<uint32_t>(kv_quant_str == "int4" ? 1u : 0u),
+                            static_cast<uint32_t>(kv_quant_str == "int4" ? 1u : (kv_quant_str == "int8" ? 2u : 0u)),
                             tp_size, max_seq, pipe.has_dflash());
                         muse_nvme = std::make_shared<xe2::NvmeHostBlobStore>(std::move(bcfg));
                         auto* cache_ptr = &ram_cache;
