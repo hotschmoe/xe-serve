@@ -2084,6 +2084,8 @@ struct MuseGlimmerModel::Impl {
             rel(d_gate,    old * (size_t)Q * sizeof(uint16_t));
             rel(d_qkvg,    old * (size_t)(2 * Q + 2 * KV) * sizeof(uint16_t));
             rel(d_attn_o,  old * (size_t)Q * sizeof(uint16_t));
+            rel(d_q_i8,    old * (size_t)Q);
+            rel(d_q_sc,    old * (size_t)hq_local * sizeof(float));
             rel(d_sub_out, old * (size_t)D * sizeof(uint16_t));
             rel(d_mlp_g,   old * (size_t)(2 * I) * sizeof(uint16_t));
             d_mlp_u = nullptr;
@@ -2906,7 +2908,7 @@ struct MuseGlimmerModel::Impl {
         if (opt.tp_size <= 1 || opt.tp_peer == nullptr || !opt.tp_peer->p2p || tp_bf16_prefill) return false;
         if (!use_bcs_ar || !rt->has_copy_engine() || tp_pack_local_dev == nullptr) return false;
         if (M < 1024 || M > tp_max_rows || D > 8192 || (D % 128) != 0 || q_dim > 4096 || (q_dim % 128) != 0 || q_dim > D) return false;
-        if (lw.kv_q4 || lw.fused_qkvg || lw.lora_scale != 0.0f) return false;
+        if (lw.kv_q4 || lw.kv_i8 || lw.fused_qkvg || lw.lora_scale != 0.0f) return false;
         if (lw.o_proj.fmt != MuseQuantFormat::EXL3_MUL1 || lw.o_proj.exl3_parts.size() != 1 || !exl3_dp_enabled) return false;
         if (lw.gate_proj.fmt != MuseQuantFormat::EXL3_MUL1 || lw.gate_proj.exl3_parts.size() != 1) return false;
         if (lw.q_proj.fmt != MuseQuantFormat::EXL3_MUL1 || lw.q_proj.exl3_parts.size() != 1) return false;
@@ -2970,7 +2972,7 @@ struct MuseGlimmerModel::Impl {
         if (opt.tp_size <= 1 || opt.tp_peer == nullptr || !opt.tp_peer->p2p || tp_bf16_prefill) return false;
         if (!use_bcs_ar || !rt->has_copy_engine() || tp_pack_local_dev == nullptr) return false;
         if (M < 1024 || M > tp_max_rows || D > 8192 || (D % 128) != 0 || q_dim > 4096 || (q_dim % 128) != 0) return false;
-        if (lw.kv_q4 || lw.fused_qkvg || lw.lora_scale != 0.0f) return false;
+        if (lw.kv_q4 || lw.kv_i8 || lw.fused_qkvg || lw.lora_scale != 0.0f) return false;
         if (lw.o_proj.fmt != MuseQuantFormat::EXL3_MUL1 || lw.o_proj.exl3_parts.size() != 1 || !exl3_dp_enabled) return false;
         const int gqa_n = (hkv_local > 0) ? (hq_local / hkv_local) : 0;
         if (!use_bf16_r64h4_prefill || !use_bf16_r16_prefill || gqa_n < 4 || (gqa_n % 4) != 0) return false;

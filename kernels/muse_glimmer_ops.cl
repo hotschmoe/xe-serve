@@ -11709,6 +11709,7 @@ kernel void mg_gqa_prefill_i8_xmx_r16_bc32_d128(
             else if (is_v) mgx_i8_put_vstage(stage_slm + ((I) & 1) * 512, sg16 * 2, vpair); \
         }
         MGB_FETCH_T(i_tail)
+        if (n_fp > 0) barrier(CLK_LOCAL_MEM_FENCE);
         MGB_PUT_T(i_tail)
         MGB_FETCH_T(i_tail + 1)
         for (int i = i_tail; i < n_tiles; ++i) {
