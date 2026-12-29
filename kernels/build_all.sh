@@ -322,11 +322,11 @@ TARGETS = [
     # cooperative 128-GRF SLM FlashDecoding, DFlash-2 grouped conv + bidirectional attn, and 256-GRF Xe2 XMX DPAS prefill.
     ("muse_glimmer_ops", "muse_glimmer_ops.cl",
      "-cl-std=CL3.0 -cl-fp32-correctly-rounded-divide-sqrt -cl-intel-256-GRF-per-thread",
-     150, True, None),  # 150 = 142 (upstream: 141 + fused BF16 vision FC1) + 8 INT8 (--kv-quant int8): mg_q_quant_i8 + mg_gqa_prefill_i8_xmx_{,r16_,r16_bc32_}d128 + mg_gqa_splitkv_i8_xmx_{,r16_}d128 + mg_gqa_splitkv_i8_xmx_batch_{,r16_}d128
+     152, True, None),  # 152 = 150 + 2 INT8 meta/tree splitkv: mg_gqa_splitkv_i8_xmx_{,r16_}meta_d128
 
     ("muse_glimmer_ops_decode128", "muse_glimmer_ops.cl",
      "-cl-std=CL3.0 -cl-fp32-correctly-rounded-divide-sqrt -DMG_DECODE128_ONLY",
-     118, False, ("mg_",)),  # 118 = 112 (upstream) + 6 INT8 decode128-only stores: mg_qk_norm_kv_i8_global{,_qkvg,_batch,_qkvg_batch} + mg_v_i8_store_{range,batch}
+     123, False, ("mg_",)),  # 123 = 118 + 5 INT8 meta stores & tree compact: mg_qk_norm_kv_i8_global{,_qkvg}_meta, mg_v_i8_store_meta, mg_kv_compact_i8_all{,_meta}
     # 8 = Mistral 5 / NemoChonk Pixtral vision tower helpers (RMSNorm, 2D RoPE, scalar + XMX D128 attention,
     # SwiGLU, add, 2x2 patch merge, GELU-tanh); GEMMs reuse nemochonk_ops' nc_bf16_xmx_gemm_nt. 256-GRF, 0-spill gated.
     ("nemochonk_vision", "nemochonk_vision.cl",

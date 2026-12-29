@@ -1162,13 +1162,18 @@ struct MuseGlimmerModel::Impl {
     ze_kernel_handle_t k_qk_norm_rope_kv_qkvg_meta_bf16 = nullptr;
     ze_kernel_handle_t k_qk_norm_kv_q4_meta = nullptr;
     ze_kernel_handle_t k_qk_norm_kv_q4_qkvg_meta = nullptr;
+    ze_kernel_handle_t k_qk_norm_kv_i8_meta = nullptr;
+    ze_kernel_handle_t k_qk_norm_kv_i8_qkvg_meta = nullptr;
+    ze_kernel_handle_t k_v_i8_store_meta = nullptr;
     ze_kernel_handle_t k_kv_compact_bf16_all = nullptr;
     ze_kernel_handle_t k_kv_compact_q4_all = nullptr;
+    ze_kernel_handle_t k_kv_compact_i8_all = nullptr;
     ze_kernel_handle_t k_pack_taps_indexed = nullptr;
     ze_kernel_handle_t k_df_qkv_norm_rope_split = nullptr;
     ze_kernel_handle_t k_df_qk_norm_rope_meta = nullptr;
     ze_kernel_handle_t k_kv_compact_bf16_all_meta = nullptr;
     ze_kernel_handle_t k_kv_compact_q4_all_meta = nullptr;
+    ze_kernel_handle_t k_kv_compact_i8_all_meta = nullptr;
     ze_kernel_handle_t k_pack_taps_indexed_meta = nullptr;
     ze_kernel_handle_t k_df_ctx_kv_write_meta = nullptr;
 
@@ -1207,6 +1212,8 @@ struct MuseGlimmerModel::Impl {
     ze_kernel_handle_t k_gqa_splitkv_i8_xmx_r16 = nullptr;
     ze_kernel_handle_t k_gqa_splitkv_i8_xmx_batch = nullptr;
     ze_kernel_handle_t k_gqa_splitkv_i8_xmx_batch_r16 = nullptr;
+    ze_kernel_handle_t k_gqa_splitkv_i8_xmx_meta = nullptr;
+    ze_kernel_handle_t k_gqa_splitkv_i8_xmx_r16_meta = nullptr;
     ze_kernel_handle_t k_q_quant_i8 = nullptr;
     bool use_xmx_verify_attn_i8 = false;
 
@@ -1234,6 +1241,11 @@ struct MuseGlimmerModel::Impl {
     void* d_ck_q4_v = nullptr;
     void* d_ck_q4_vsc = nullptr;
     void* d_ck_q4_voff = nullptr;
+    int n_compact_i8 = 0;
+    void* d_ck_i8_k = nullptr;
+    void* d_ck_i8_ksc = nullptr;
+    void* d_ck_i8_v = nullptr;
+    void* d_ck_i8_vsc = nullptr;
     std::unordered_map<uint64_t, ze_command_list_handle_t> fwd_graphs;
     std::unordered_map<uint64_t, ze_command_list_handle_t> df_propose_graphs;
     std::unordered_map<uint64_t, ze_command_list_handle_t> post_verify_graphs;
@@ -1498,17 +1510,22 @@ struct MuseGlimmerModel::Impl {
         k_qk_norm_rope_kv_qkvg_meta_bf16 = rt->try_get_kernel(mod128, "mg_qk_norm_rope_kv_qkvg_meta_bf16");
         k_qk_norm_kv_q4_meta             = rt->try_get_kernel(mod128, "mg_qk_norm_kv_q4_global_meta");
         k_qk_norm_kv_q4_qkvg_meta        = rt->try_get_kernel(mod128, "mg_qk_norm_kv_q4_global_qkvg_meta");
+        k_qk_norm_kv_i8_meta             = rt->try_get_kernel(mod128, "mg_qk_norm_kv_i8_global_meta");
+        k_qk_norm_kv_i8_qkvg_meta        = rt->try_get_kernel(mod128, "mg_qk_norm_kv_i8_global_qkvg_meta");
+        k_v_i8_store_meta                = rt->try_get_kernel(mod128, "mg_v_i8_store_meta");
         k_kv_compact_bf16_all            = rt->try_get_kernel(mod128, "mg_kv_compact_bf16_all");
         k_kv_compact_q4_all              = rt->try_get_kernel(mod128, "mg_kv_compact_q4_all");
+        k_kv_compact_i8_all              = rt->try_get_kernel(mod128, "mg_kv_compact_i8_all");
         k_kv_compact_bf16_all_meta       = rt->try_get_kernel(mod128, "mg_kv_compact_bf16_all_meta");
         k_kv_compact_q4_all_meta         = rt->try_get_kernel(mod128, "mg_kv_compact_q4_all_meta");
+        k_kv_compact_i8_all_meta         = rt->try_get_kernel(mod128, "mg_kv_compact_i8_all_meta");
         k_pack_taps_indexed              = rt->try_get_kernel(mod128, "mg_pack_taps_indexed_bf16");
         k_pack_taps_indexed_meta         = rt->try_get_kernel(mod128, "mg_pack_taps_indexed_meta_bf16");
         k_df_qkv_norm_rope_split         = rt->try_get_kernel(mod128, "mg_dflash_qkv_norm_rope_split_bf16");
         k_df_qk_norm_rope_meta           = rt->try_get_kernel(mod128, "mg_dflash_qk_norm_rope_meta_bf16");
         k_df_ctx_kv_write_meta           = rt->try_get_kernel(mod128, "mg_dflash_ctx_kv_write_meta_bf16");
-        for (ze_kernel_handle_t k : {k_kv_compact_bf16_all, k_kv_compact_q4_all,
-                                     k_kv_compact_bf16_all_meta, k_kv_compact_q4_all_meta,
+        for (ze_kernel_handle_t k : {k_kv_compact_bf16_all, k_kv_compact_q4_all, k_kv_compact_i8_all,
+                                     k_kv_compact_bf16_all_meta, k_kv_compact_q4_all_meta, k_kv_compact_i8_all_meta,
                                      k_tp2_ar_p2p_post_pre_norm, k_tp2_ar_p2p_i8_g32_post_pre_norm,
                                      k_tp2_ar_p2p_post_pre_norm_exl3_rot_asum}) {
             if (k != nullptr) {
@@ -1563,6 +1580,8 @@ struct MuseGlimmerModel::Impl {
         k_gqa_splitkv_i8_xmx_r16    = rt->try_get_kernel(mod256, "mg_gqa_splitkv_i8_xmx_r16_d128");
         k_gqa_splitkv_i8_xmx_batch      = rt->try_get_kernel(mod256, "mg_gqa_splitkv_i8_xmx_batch_d128");
         k_gqa_splitkv_i8_xmx_batch_r16  = rt->try_get_kernel(mod256, "mg_gqa_splitkv_i8_xmx_batch_r16_d128");
+        k_gqa_splitkv_i8_xmx_meta       = rt->try_get_kernel(mod256, "mg_gqa_splitkv_i8_xmx_meta_d128");
+        k_gqa_splitkv_i8_xmx_r16_meta   = rt->try_get_kernel(mod256, "mg_gqa_splitkv_i8_xmx_r16_meta_d128");
         k_q_quant_i8                = rt->try_get_kernel(mod256, "mg_q_quant_i8");
         { const char* e = std::getenv("XE_MG_XMX_VERIFY_ATTN");
           use_xmx_verify_attn_i8 = k_gqa_splitkv_i8_xmx && k_gqa_splitkv_i8_xmx_r16 &&
@@ -1809,10 +1828,13 @@ struct MuseGlimmerModel::Impl {
             std::vector<uint64_t> bf_k, bf_v;
             std::vector<int32_t> bf_rc;
             std::vector<uint64_t> q4_k, q4_ks, q4_ko, q4_v, q4_vs, q4_vo;
+            std::vector<uint64_t> i8_k, i8_ks, i8_v, i8_vs;
             n_compact_bf16 = 0;
             n_compact_q4 = 0;
+            n_compact_i8 = 0;
             for (const auto& lw : layers) {
                 if (lw.kv_q4) ++n_compact_q4;
+                else if (lw.kv_i8) ++n_compact_i8;
                 else if (lw.k_cache && lw.v_cache) {
                     ++n_compact_bf16;
                     bf_rc.push_back(lw.ring_cap);
@@ -1826,6 +1848,10 @@ struct MuseGlimmerModel::Impl {
             q4_v.reserve((size_t)slots * (size_t)n_compact_q4);
             q4_vs.reserve((size_t)slots * (size_t)n_compact_q4);
             q4_vo.reserve((size_t)slots * (size_t)n_compact_q4);
+            i8_k.reserve((size_t)slots * (size_t)n_compact_i8);
+            i8_ks.reserve((size_t)slots * (size_t)n_compact_i8);
+            i8_v.reserve((size_t)slots * (size_t)n_compact_i8);
+            i8_vs.reserve((size_t)slots * (size_t)n_compact_i8);
             for (int s = 0; s < slots; ++s) {
                 for (const auto& lw : layers) {
                     if (lw.kv_q4) {
@@ -1837,6 +1863,14 @@ struct MuseGlimmerModel::Impl {
                         q4_v.push_back(reinterpret_cast<uint64_t>(static_cast<uint8_t*>(lw.v_cache) + kv_off_b));
                         q4_vs.push_back(reinterpret_cast<uint64_t>(static_cast<uint8_t*>(lw.v_sc) + sc_off_b));
                         q4_vo.push_back(reinterpret_cast<uint64_t>(static_cast<uint8_t*>(lw.v_off) + sc_off_b));
+                    } else if (lw.kv_i8) {
+                        const size_t kv_off_b  = (size_t)s * lw.kv_slot_elems;
+                        const size_t ksc_off_b = (size_t)s * lw.sc_slot_elems * sizeof(float);
+                        const size_t vsc_off_b = (size_t)s * lw.v_sc_slot_elems * sizeof(float);
+                        i8_k.push_back(reinterpret_cast<uint64_t>(static_cast<uint8_t*>(lw.k_cache) + kv_off_b));
+                        i8_ks.push_back(reinterpret_cast<uint64_t>(static_cast<uint8_t*>(lw.k_scale_i8) + ksc_off_b));
+                        i8_v.push_back(reinterpret_cast<uint64_t>(static_cast<uint8_t*>(lw.v_cache) + kv_off_b));
+                        i8_vs.push_back(reinterpret_cast<uint64_t>(static_cast<uint8_t*>(lw.v_scale_i8) + vsc_off_b));
                     } else if (lw.k_cache && lw.v_cache) {
                         const size_t kv_off_b = (size_t)s * lw.kv_slot_elems * sizeof(uint16_t);
                         bf_k.push_back(reinterpret_cast<uint64_t>(static_cast<uint8_t*>(lw.k_cache) + kv_off_b));
@@ -1870,7 +1904,18 @@ struct MuseGlimmerModel::Impl {
                 rt->h2d(d_ck_q4_vsc,  q4_vs.data(), pb); // h2d-batch-synced
                 rt->h2d(d_ck_q4_voff, q4_vo.data(), pb); // h2d-batch-synced
             }
-            if (n_compact_bf16 > 0 || n_compact_q4 > 0) rt->sync();
+            if (n_compact_i8 > 0) {
+                const size_t pb = (size_t)slots * (size_t)n_compact_i8 * sizeof(uint64_t);
+                d_ck_i8_k   = rt->alloc_device(pb);
+                d_ck_i8_ksc = rt->alloc_device(pb);
+                d_ck_i8_v   = rt->alloc_device(pb);
+                d_ck_i8_vsc = rt->alloc_device(pb);
+                rt->h2d(d_ck_i8_k,   i8_k.data(),  pb); // h2d-batch-synced
+                rt->h2d(d_ck_i8_ksc, i8_ks.data(), pb); // h2d-batch-synced
+                rt->h2d(d_ck_i8_v,   i8_v.data(),  pb); // h2d-batch-synced
+                rt->h2d(d_ck_i8_vsc, i8_vs.data(), pb); // h2d-batch-synced
+            }
+            if (n_compact_bf16 > 0 || n_compact_q4 > 0 || n_compact_i8 > 0) rt->sync();
         }
     }
 
@@ -1917,6 +1962,12 @@ struct MuseGlimmerModel::Impl {
             rel_d(d_ck_q4_k, pb); rel_d(d_ck_q4_ksc, pb); rel_d(d_ck_q4_koff, pb);
             rel_d(d_ck_q4_v, pb); rel_d(d_ck_q4_vsc, pb); rel_d(d_ck_q4_voff, pb);
             n_compact_q4 = 0;
+        }
+        if (n_compact_i8 > 0) {
+            const size_t pb = (size_t)slots * (size_t)n_compact_i8 * sizeof(uint64_t);
+            rel_d(d_ck_i8_k, pb); rel_d(d_ck_i8_ksc, pb);
+            rel_d(d_ck_i8_v, pb); rel_d(d_ck_i8_vsc, pb);
+            n_compact_i8 = 0;
         }
         rel_d(link_inbox_dev[0], link_inbox_bytes);
         rel_d(link_inbox_dev[1], link_inbox_bytes);
@@ -5187,10 +5238,17 @@ struct MuseGlimmerModel::Impl {
                 void* vsi = lw.v_scale_i8 ? static_cast<uint8_t*>(lw.v_scale_i8) +
                                             (size_t)sp.slot * lw.v_sc_slot_elems * sizeof(float) : nullptr;
 
-                if (use_meta && !lw.kv_i8) {
+                if (use_meta) {
                     void* rf = get_or_create_rope_inv_freq(lw.use_rope ? lw.rope_theta : 10000.0f, HD);
                     if (lw.fused_qkvg) {
-                        if (lw.kv_q4) {
+                        if (lw.kv_i8) {
+                            rt->launch(k_qk_norm_kv_i8_qkvg_meta, (uint32_t)(hq_local + hkv_local), (uint32_t)M, 1, 64, 1, 1,
+                                       d_qkvg, d_q, kc, ksi, d_step_meta,
+                                       M, hq_local, hkv_local, HD, qkvg_stride, cfg.qk_scale_factor, cfg.rms_norm_eps);
+                            rt->launch(k_v_i8_store_meta, (uint32_t)hkv_local, (uint32_t)M, 1, 64, 1, 1,
+                                       d_qkvg, vc, vsi, d_step_meta,
+                                       M, hq_local, hkv_local, HD, qkvg_stride, (hq_local + hkv_local) * HD);
+                        } else if (lw.kv_q4) {
                             rt->launch(k_qk_norm_kv_q4_qkvg_meta, (uint32_t)(hq_local + hkv_local), (uint32_t)M, 1, 64, 1, 1,
                                        d_qkvg, d_q, kc, ks, ko, vc, vs, vo, d_step_meta,
                                        M, hq_local, hkv_local, HD, qkvg_stride, cfg.qk_scale_factor, cfg.rms_norm_eps);
@@ -5200,6 +5258,13 @@ struct MuseGlimmerModel::Impl {
                                        M, hq_local, hkv_local, HD, qkvg_stride, lw.ring_cap,
                                        lw.use_rope ? 1 : 0, cfg.qk_scale_factor, cfg.rms_norm_eps);
                         }
+                    } else if (lw.kv_i8) {
+                        rt->launch(k_qk_norm_kv_i8_meta, (uint32_t)(hq_local + hkv_local), (uint32_t)M, 1, 64, 1, 1,
+                                   d_q, d_k, kc, ksi, d_step_meta,
+                                   M, hq_local, hkv_local, HD, cfg.qk_scale_factor, cfg.rms_norm_eps);
+                        rt->launch(k_v_i8_store_meta, (uint32_t)hkv_local, (uint32_t)M, 1, 64, 1, 1,
+                                   d_v, vc, vsi, d_step_meta,
+                                   M, hq_local, hkv_local, HD, hkv_local * HD, 0);
                     } else if (lw.kv_q4) {
                         rt->launch(k_qk_norm_kv_q4_meta, (uint32_t)(hq_local + hkv_local), (uint32_t)M, 1, 64, 1, 1,
                                    d_q, d_k, d_v, kc, ks, ko, vc, vs, vo, d_step_meta,
@@ -5210,7 +5275,17 @@ struct MuseGlimmerModel::Impl {
                                    M, hq_local, hkv_local, HD, lw.ring_cap,
                                    lw.use_rope ? 1 : 0, cfg.qk_scale_factor, cfg.rms_norm_eps);
                     }
-                    if (lw.kv_q4) {
+                    if (lw.kv_i8) {
+                        rt->launch(k_q_quant_i8, (uint32_t)hq_local, (uint32_t)M, 1, 64, 1, 1,
+                                   d_q, d_q_i8, d_q_sc, M, hq_local);
+                        const bool r16 = (M > 8) && (k_gqa_splitkv_i8_xmx_r16_meta != nullptr);
+                        rt->launch(r16 ? k_gqa_splitkv_i8_xmx_r16_meta : k_gqa_splitkv_i8_xmx_meta,
+                                   ceil_div_u32(M, r16 ? 16 : 8), (uint32_t)hkv_local, (uint32_t)n_splits,
+                                   r16 ? 512u : 256u, 1, 1,
+                                   d_q_i8, d_q_sc, kc, ksi, vc, vsi,
+                                   d_skv_m, d_skv_l, d_skv_o, d_step_meta,
+                                   M, hq_local, hkv_local, attn_scale, n_splits);
+                    } else if (lw.kv_q4) {
                         const bool r16 = (M > 8) && (hkv_local > 1 || n_splits >= 32) && (k_gqa_splitkv_q4_xmx_r16_meta != nullptr);
                         rt->launch(r16 ? k_gqa_splitkv_q4_xmx_r16_meta : k_gqa_splitkv_q4_xmx_meta,
                                    ceil_div_u32(M, r16 ? 16 : 8), (uint32_t)hkv_local, (uint32_t)n_splits,
@@ -5977,15 +6052,20 @@ struct MuseGlimmerModel::Impl {
     }
 
     bool can_use_meta_kernels() const {
-        return opt.kv_quant != MuseKvQuant::INT8 && !zc && d_step_meta != nullptr && h_step_meta != nullptr &&
-               h_graph_tok_ids != nullptr &&
-               k_qk_norm_rope_kv_meta_bf16 != nullptr &&
-               k_qk_norm_rope_kv_qkvg_meta_bf16 != nullptr &&
-               k_qk_norm_kv_q4_meta != nullptr &&
-               k_qk_norm_kv_q4_qkvg_meta != nullptr &&
-               k_gqa_splitkv_xmx_meta != nullptr &&
-               k_gqa_splitkv_q4_xmx_meta != nullptr &&
-               use_xmx_verify_attn && use_xmx_verify_attn_q4;
+        if (zc || d_step_meta == nullptr || h_step_meta == nullptr || h_graph_tok_ids == nullptr) return false;
+        if (k_qk_norm_rope_kv_meta_bf16 == nullptr || k_qk_norm_rope_kv_qkvg_meta_bf16 == nullptr ||
+            k_gqa_splitkv_xmx_meta == nullptr || !use_xmx_verify_attn) return false;
+        if (opt.kv_quant == MuseKvQuant::Q4) {
+            return k_qk_norm_kv_q4_meta != nullptr && k_qk_norm_kv_q4_qkvg_meta != nullptr &&
+                   k_gqa_splitkv_q4_xmx_meta != nullptr && use_xmx_verify_attn_q4;
+        }
+        if (opt.kv_quant == MuseKvQuant::INT8) {
+            return k_qk_norm_kv_i8_meta != nullptr && k_qk_norm_kv_i8_qkvg_meta != nullptr &&
+                   k_v_i8_store_meta != nullptr && k_q_quant_i8 != nullptr &&
+                   k_gqa_splitkv_i8_xmx_meta != nullptr && use_xmx_verify_attn_i8 &&
+                   k_kv_compact_i8_all != nullptr;
+        }
+        return true;
     }
 
     bool can_use_fwd_graph(int M, bool /*all_logits*/, bool skip_logits, bool has_logits_out,
@@ -6281,6 +6361,16 @@ struct MuseGlimmerModel::Impl {
                        d_compact_path,
                        n_compact_q4, pos0, n_commit, hkv_local);
         }
+        if (n_compact_i8 > 0) {
+            if (!k_kv_compact_i8_all) throw std::runtime_error("MuseGlimmer: missing mg_kv_compact_i8_all kernel");
+            rt->launch(k_kv_compact_i8_all, (uint32_t)n_compact_i8, (uint32_t)hkv_local, 1u, 16u, 1u, 1u,
+                       slot_ptr_table(d_ck_i8_k, slot, n_compact_i8),
+                       slot_ptr_table(d_ck_i8_ksc, slot, n_compact_i8),
+                       slot_ptr_table(d_ck_i8_v, slot, n_compact_i8),
+                       slot_ptr_table(d_ck_i8_vsc, slot, n_compact_i8),
+                       d_compact_path,
+                       n_compact_i8, pos0, n_commit, hkv_local);
+        }
         imm_dirty = true;
     }
 
@@ -6310,7 +6400,8 @@ struct MuseGlimmerModel::Impl {
             h_post_meta != nullptr && d_post_meta != nullptr && d_df_rope_inv_freq != nullptr &&
             k_pack_taps_indexed_meta != nullptr && k_df_ctx_kv_write_meta != nullptr &&
             (n_compact_bf16 == 0 || k_kv_compact_bf16_all_meta != nullptr) &&
-            (n_compact_q4 == 0 || k_kv_compact_q4_all_meta != nullptr);
+            (n_compact_q4 == 0 || k_kv_compact_q4_all_meta != nullptr) &&
+            (n_compact_i8 == 0 || k_kv_compact_i8_all_meta != nullptr);
         if (!can_post_graph) {
             if (need_compact) compact_kv_tree(pos0, path_nodes, n_commit, slot);
             if (df.loaded) dflash_ingest_tree_path(pos0, path_nodes, n_commit, slot);
@@ -6364,6 +6455,15 @@ struct MuseGlimmerModel::Impl {
                                slot_ptr_table(d_ck_q4_voff, slot, n_compact_q4),
                                d_post_meta,
                                n_compact_q4, hkv_local);
+                }
+                if (n_compact_i8 > 0) {
+                    rt->launch(k_kv_compact_i8_all_meta, (uint32_t)n_compact_i8, (uint32_t)hkv_local, 1u, 16u, 1u, 1u,
+                               slot_ptr_table(d_ck_i8_k, slot, n_compact_i8),
+                               slot_ptr_table(d_ck_i8_ksc, slot, n_compact_i8),
+                               slot_ptr_table(d_ck_i8_v, slot, n_compact_i8),
+                               slot_ptr_table(d_ck_i8_vsc, slot, n_compact_i8),
+                               d_post_meta,
+                               n_compact_i8, hkv_local);
                 }
                 rt->launch(k_pack_taps_indexed_meta, ceil_div_u32(D, 256), (uint32_t)n_commit, 1u, 256u, 1u, 1u,
                            df.d_taps[0], df.d_taps[1], df.d_taps[2], df.d_taps[3], df.d_taps[4],
